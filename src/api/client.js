@@ -1,8 +1,8 @@
 import axios from "axios";
 
-// ✅ base URL (IMPORTANT)
+// ✅ Base URL
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL, // should end with /api
+  baseURL: import.meta.env.VITE_API_URL, // MUST end with /api
   headers: {
     "Content-Type": "application/json",
   },
@@ -10,7 +10,7 @@ const api = axios.create({
 
 export default api;
 
-// ✅ Attach token
+// ✅ Attach access token
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("access_token");
   if (token) {
@@ -19,7 +19,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// ✅ Auto refresh token
+// ✅ Auto refresh token (FIXED URL)
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -32,7 +32,7 @@ api.interceptors.response.use(
 
       if (refresh) {
         try {
-          const { data } = await api.post("/accounts/refresh/", {
+          const { data } = await api.post("/auth/refresh/", {
             refresh,
           });
 
@@ -54,16 +54,16 @@ api.interceptors.response.use(
   }
 );
 
-// ✅ AUTH APIs (FIXED)
+// ✅ AUTH APIs (FIXED ROUTES)
 export const authApi = {
-  login: (data) => api.post("/accounts/login/", data),
-  signup: (data) => api.post("/accounts/signup/", data),
-  me: () => api.get("/accounts/me/"),
-  updateMe: (data) => api.patch("/accounts/me/", data),
+  login: (data) => api.post("/auth/login/", data),
+  signup: (data) => api.post("/auth/signup/", data),
+  me: () => api.get("/auth/me/"),
+  updateMe: (data) => api.patch("/auth/me/", data),
   changePassword: (data) =>
-    api.post("/accounts/change-password/", data),
+    api.post("/auth/change-password/", data),
   searchUsers: (q) =>
-    api.get("/accounts/users/search/", { params: { q } }),
+    api.get("/users/search/", { params: { q } }),
 };
 
 // ✅ PROJECT APIs
