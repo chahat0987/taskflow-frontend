@@ -1,105 +1,107 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { authApi } from '../api/client'
-import { useAuth } from '../context/AuthContext'
-import toast from 'react-hot-toast'
+import axios from "axios";
 
-export default function SignupPage() {
-  const { login } = useAuth()
-  const navigate = useNavigate()
-  const [form, setForm] = useState({
-    username: '', email: '', first_name: '', last_name: '',
-    password: '', password_confirm: ''
-  })
-  const [loading, setLoading] = useState(false)
+// ✅ base URL (IMPORTANT)
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL, // should end with /api
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
 
-  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value })
+export default api;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    if (form.password !== form.password_confirm) {
-      toast.error('Passwords do not match')
-      return
-    }
-    setLoading(true)
-    try {
-      await authApi.signup(form)
-      await login(form.email, form.password)
-      toast.success('Account created! Welcome.')
-      navigate('/')
-    } catch (err) {
-      const errors = err.response?.data
-      if (errors && typeof errors === 'object') {
-        Object.entries(errors).forEach(([k, v]) => {
-          toast.error(`${k}: ${Array.isArray(v) ? v[0] : v}`)
-        })
-      } else {
-        toast.error('Signup failed. Please try again.')
-      }
-    } finally {
-      setLoading(false)
-    }
+// ✅ Attach token
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("access_token");
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
+  return config;
+});
 
-  return (
-    <div className="min-h-screen bg-ink-950 flex items-center justify-center p-8">
-      <div className="w-full max-w-md">
-        <div className="flex items-center gap-2 mb-8">
-          <div className="w-8 h-8 bg-amber-500 rounded-lg flex items-center justify-center">
-            <span className="text-ink-950 font-display font-bold text-sm">T</span>
-          </div>
-          <span className="font-display text-xl text-ink-100">TaskFlow</span>
-        </div>
+// ✅ Auto refresh token
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const original = error.config;
 
-        <div className="mb-8">
-          <h1 className="font-display text-3xl text-ink-100 mb-2">Create your account</h1>
-          <p className="text-ink-400 text-sm">Start managing projects in minutes</p>
-        </div>
+    if (error.response?.status === 401 && !original._retry) {
+      original._retry = true;
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-ink-400 mb-1.5">First name</label>
-              <input className="input" placeholder="Jane" value={form.first_name} onChange={set('first_name')} />
-            </div>
-            <div>
-              <label className="block text-sm text-ink-400 mb-1.5">Last name</label>
-              <input className="input" placeholder="Smith" value={form.last_name} onChange={set('last_name')} />
-            </div>
-          </div>
+      const refresh = localStorage.getItem("refresh_token");
 
-          <div>
-            <label className="block text-sm text-ink-400 mb-1.5">Username</label>
-            <input className="input" placeholder="janesmith" value={form.username} onChange={set('username')} required />
-          </div>
+      if (refresh) {
+        try {
+          const { data } = await api.post("/accounts/refresh/", {
+            refresh,
+          });
 
-          <div>
-            <label className="block text-sm text-ink-400 mb-1.5">Email</label>
-            <input type="email" className="input" placeholder="you@example.com" value={form.email} onChange={set('email')} required />
-          </div>
+          localStorage.setItem("access_token", data.access);
 
-          <div>
-            <label className="block text-sm text-ink-400 mb-1.5">Password</label>
-            <input type="password" className="input" placeholder="Min. 8 characters" value={form.password} onChange={set('password')} required minLength={8} />
-          </div>
+          original.headers.Authorization = `Bearer ${data.access}`;
+          return api(original);
+        } catch (err) {
+          localStorage.clear();
+          window.location.href = "/login";
+        }
+      } else {
+        localStorage.clear();
+        window.location.href = "/login";
+      }
+    }
 
-          <div>
-            <label className="block text-sm text-ink-400 mb-1.5">Confirm password</label>
-            <input type="password" className="input" placeholder="Same as above" value={form.password_confirm} onChange={set('password_confirm')} required />
-          </div>
+    return Promise.reject(error);
+  }
+);
 
-          <button type="submit" disabled={loading} className="btn-primary w-full justify-center py-2.5 mt-2">
-            {loading ? 'Creating account…' : 'Create account'}
-          </button>
-        </form>
+// ✅ AUTH APIs (FIXED)
+export const authApi = {
+  login: (data) => api.post("/accounts/login/", data),
+  signup: (data) => api.post("/accounts/signup/", data),
+  me: () => api.get("/accounts/me/"),
+  updateMe: (data) => api.patch("/accounts/me/", data),
+  changePassword: (data) =>
+    api.post("/accounts/change-password/", data),
+  searchUsers: (q) =>
+    api.get("/accounts/users/search/", { params: { q } }),
+};
 
-        <p className="mt-6 text-center text-sm text-ink-500">
-          Already have an account?{' '}
-          <Link to="/login" className="text-amber-400 hover:text-amber-300 transition-colors">
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
-  )
-}
+// ✅ PROJECT APIs
+export const projectsApi = {
+  list: () => api.get("/projects/"),
+  create: (data) => api.post("/projects/", data),
+  get: (id) => api.get(`/projects/${id}/`),
+  update: (id, data) => api.patch(`/projects/${id}/`, data),
+  delete: (id) => api.delete(`/projects/${id}/`),
+  invite: (id, email) =>
+    api.post(`/projects/${id}/invite/`, { email }),
+  removeMember: (id, user_id) =>
+    api.delete(`/projects/${id}/remove-member/`, {
+      data: { user_id },
+    }),
+  leave: (id) => api.post(`/projects/${id}/leave/`),
+};
+
+// ✅ TASK APIs
+export const tasksApi = {
+  list: (projectId, params) =>
+    api.get(`/projects/${projectId}/tasks/`, { params }),
+  create: (projectId, data) =>
+    api.post(`/projects/${projectId}/tasks/`, data),
+  get: (id) => api.get(`/tasks/${id}/`),
+  update: (id, data) => api.patch(`/tasks/${id}/`, data),
+  delete: (id) => api.delete(`/tasks/${id}/`),
+  myTasks: (params) => api.get("/tasks/mine/", { params }),
+};
+
+// ✅ CHAT APIs
+export const chatApi = {
+  list: (taskId) =>
+    api.get(`/tasks/${taskId}/messages/`),
+  send: (taskId, text) =>
+    api.post(`/tasks/${taskId}/messages/`, { text }),
+  delete: (messageId) =>
+    api.delete(`/messages/${messageId}/`),
+  edit: (messageId, text) =>
+    api.patch(`/messages/${messageId}/`, { text }),
+};
